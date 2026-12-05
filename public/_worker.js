@@ -22,7 +22,12 @@ function requiredBindings(env) {
 
 export default {
   async fetch(request, env, context) {
-    const { pathname } = new URL(request.url);
+    const url = new URL(request.url);
+    const canonical = env.APP_ORIGIN ? new URL(env.APP_ORIGIN) : null;
+    if (canonical && url.hostname === `www.${canonical.hostname}`) {
+      return Response.redirect(canonical.origin + url.pathname + url.search, 301);
+    }
+    const { pathname } = url;
 
     if (pathname === '/api/health') {
       const bindings = requiredBindings(env);
