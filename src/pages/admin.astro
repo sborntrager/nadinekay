@@ -10,15 +10,28 @@ import BaseLayout from '../layouts/BaseLayout.astro';
           <img src="/logo.png" alt="Nadine Kay" class="mx-auto mb-4 h-20 w-20 object-contain" />
           <p class="mb-2 text-xs font-semibold uppercase tracking-[0.2em]" style="color:var(--color-accent);">Private area</p>
           <h1 class="text-3xl font-semibold" style="font-family:var(--font-heading);">Admin login</h1>
-          <p class="mt-3 text-sm text-[color:var(--color-muted)]">Enter your authorized email and we will send you a secure sign-in link.</p>
+          <p id="login-intro" class="mt-3 text-sm text-[color:var(--color-muted)]">Sign in with your admin email and password.</p>
+        </div>
+        <div class="mb-6 grid grid-cols-2 gap-1 rounded-full bg-[color:var(--color-surface)] p-1 text-sm font-semibold" role="tablist">
+          <button type="button" data-auth-tab="signin" role="tab" aria-selected="true" class="rounded-full bg-white px-4 py-2 shadow-[var(--shadow-soft)]">Sign in</button>
+          <button type="button" data-auth-tab="register" role="tab" aria-selected="false" class="rounded-full px-4 py-2 text-[color:var(--color-muted)]">Create account</button>
         </div>
         <form id="admin-login-form" class="space-y-5">
           <div>
             <label for="admin-email" class="mb-2 block text-sm font-medium">Email address</label>
-            <input id="admin-email" name="email" type="email" autocomplete="email" required class="w-full rounded-[var(--radius-sm)] border border-[color:var(--color-secondary)] px-4 py-3 outline-none focus:border-[color:var(--color-primary)]" />
+            <input id="admin-email" name="email" type="email" autocomplete="username" required class="w-full rounded-[var(--radius-sm)] border border-[color:var(--color-secondary)] px-4 py-3 outline-none focus:border-[color:var(--color-primary)]" />
+          </div>
+          <div>
+            <label for="admin-password" class="mb-2 block text-sm font-medium">Password</label>
+            <input id="admin-password" name="password" type="password" autocomplete="current-password" required class="w-full rounded-[var(--radius-sm)] border border-[color:var(--color-secondary)] px-4 py-3 outline-none focus:border-[color:var(--color-primary)]" />
+          </div>
+          <div id="confirm-password-field" class="hidden">
+            <label for="admin-confirm-password" class="mb-2 block text-sm font-medium">Confirm password</label>
+            <input id="admin-confirm-password" name="confirmPassword" type="password" autocomplete="new-password" class="w-full rounded-[var(--radius-sm)] border border-[color:var(--color-secondary)] px-4 py-3 outline-none focus:border-[color:var(--color-primary)]" />
+            <p class="mt-2 text-xs text-[color:var(--color-muted)]">Use at least 12 characters.</p>
           </div>
           <p id="login-message" class="hidden rounded-[var(--radius-sm)] px-4 py-3 text-sm" role="status"></p>
-          <button type="submit" class="button-primary w-full rounded-full px-5 py-3 text-sm font-semibold text-white shadow-[0_8px_20px_rgba(79,184,224,0.35)]" style="background:var(--color-primary);">Email me a sign-in link</button>
+          <button id="admin-submit" type="submit" class="button-primary w-full rounded-full px-5 py-3 text-sm font-semibold text-white shadow-[0_8px_20px_rgba(79,184,224,0.35)]" style="background:var(--color-primary);">Sign in</button>
         </form>
       </div>
     </div>
@@ -158,15 +171,48 @@ import BaseLayout from '../layouts/BaseLayout.astro';
     }
   }
 
+  // Staff sign in with a password. The magic-link API stays available but is not offered here.
+  const passwordInput = $('#admin-password');
+  const confirmField = $('#confirm-password-field');
+  const confirmInput = $('#admin-confirm-password');
+  const submitButton = $('#admin-submit');
+  const loginIntro = $('#login-intro');
+  let authMode = 'signin';
+
+  function setAuthMode(mode) {
+    authMode = mode;
+    const registering = mode === 'register';
+    document.querySelectorAll('[data-auth-tab]').forEach((tab) => {
+      const active = tab.dataset.authTab === mode;
+      tab.setAttribute('aria-selected', String(active));
+      tab.classList.toggle('bg-white', active);
+      tab.classList.toggle('shadow-[var(--shadow-soft)]', active);
+      tab.classList.toggle('text-[color:var(--color-muted)]', !active);
+    });
+    confirmField?.classList.toggle('hidden', !registering);
+    if (confirmInput) { confirmInput.required = registering; confirmInput.value = ''; }
+    if (passwordInput) { passwordInput.autocomplete = registering ? 'new-password' : 'current-password'; passwordInput.minLength = registering ? 12 : 0; }
+    if (submitButton) submitButton.textContent = registering ? 'Create account' : 'Sign in';
+    if (loginIntro) loginIntro.textContent = registering ? 'Approved admin emails can create an account with their own password.' : 'Sign in with your admin email and password.';
+    loginMessage?.classList.add('hidden');
+  }
+  document.querySelectorAll('[data-auth-tab]').forEach((tab) => tab.addEventListener('click', () => setAuthMode(tab.dataset.authTab)));
+
   loginForm?.addEventListener('submit', async (event) => {
     event.preventDefault();
-    const button = loginForm.querySelector('button[type="submit"]');
-    button.disabled = true;
+    const data = new FormData(loginForm);
+    const registering = authMode === 'register';
+    if (registering && data.get('password') !== data.get('confirmPassword')) { message(loginMessage, 'The two passwords do not match.', true); return; }
+    submitButton.disabled = true;
     try {
-      await api('/api/auth/request-link', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: new FormData(loginForm).get('email'), returnTo: '/admin' }) });
-      message(loginMessage, 'Check your email for the secure sign-in link.');
+      const body = { email: data.get('email'), password: data.get('password') };
+      if (registering) body.confirmPassword = data.get('confirmPassword');
+      await api(`/api/auth/password/${registering ? 'register' : 'login'}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+      loginForm.reset();
+      loginMessage?.classList.add('hidden');
+      await checkSession();
     } catch (error) { message(loginMessage, error.message, true); }
-    finally { button.disabled = false; }
+    finally { submitButton.disabled = false; }
   });
 
   $('#admin-logout')?.addEventListener('click', async () => { await api('/api/auth/logout', { method: 'POST' }).catch(() => null); location.reload(); });

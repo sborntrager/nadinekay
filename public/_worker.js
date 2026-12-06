@@ -3,6 +3,7 @@ import catalogModule from '../modules/catalog-and-media-admin/src/index.js';
 import operationsModule from '../modules/operations-admin/src/index.js';
 import orderModule from '../modules/quote-to-order-workflow/src/index.js';
 import contactModule from '../modules/contact-form/src/index.js';
+import passwordModule from '../modules/password-auth/src/index.js';
 
 const json = (body, status = 200) => Response.json(body, {
   status,
@@ -36,6 +37,10 @@ export default {
 
     if (pathname === '/api/contact') {
       return contactModule.fetch(request, env, context);
+    }
+
+    if (pathname.startsWith('/api/auth/password/')) {
+      return passwordModule.fetch(request, env, context);
     }
 
     if (pathname.startsWith('/api/auth/')) {

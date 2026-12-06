@@ -13,6 +13,7 @@ if (!database) {
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const migrations = [
   'modules/cloudflare-magic-link-auth/migrations/0001_auth.sql',
+  'modules/password-auth/migrations/0001_passwords.sql',
   'modules/catalog-and-media-admin/migrations/0001_catalog.sql',
   'modules/catalog-and-media-admin/migrations/0002_product_skus.sql',
   'modules/quote-to-order-workflow/migrations/0001_quotes_orders.sql',
