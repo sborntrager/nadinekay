@@ -74,6 +74,21 @@ import BaseLayout from '../layouts/BaseLayout.astro';
           <div class="overflow-x-auto"><table class="w-full min-w-[48rem] text-left text-sm"><thead class="border-b border-[color:var(--color-secondary)] text-xs uppercase tracking-wide text-[color:var(--color-muted)]"><tr><th class="px-3 py-3">Product</th><th class="px-3 py-3">SKU</th><th class="px-3 py-3">Category</th><th class="px-3 py-3">Price</th><th class="px-3 py-3">Status</th><th class="px-3 py-3">Actions</th></tr></thead><tbody id="products-table"><tr><td colspan="6" class="px-3 py-6 text-center text-[color:var(--color-muted)]">Loading products…</td></tr></tbody></table></div>
         </section>
 
+        <section class="rounded-[var(--radius-lg)] bg-white p-6 shadow-[var(--shadow-soft)]">
+          <div class="mb-6 flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
+            <div><h2 class="text-2xl font-semibold" style="font-family:var(--font-heading);">Categories</h2><p class="mt-1 text-sm text-[color:var(--color-muted)]">Add categories, hide them from the shop, or delete ones that have no products.</p></div>
+            <button id="show-category-form" type="button" class="button-primary rounded-full px-4 py-2 text-sm font-semibold text-white" style="background:var(--color-primary);">Add category</button>
+          </div>
+
+          <form id="category-form" class="mb-7 hidden grid gap-4 rounded-[var(--radius-md)] bg-[color:var(--color-surface)] p-5 md:grid-cols-2">
+            <div><label for="category-name" class="mb-1 block text-sm font-medium">Name</label><input id="category-name" name="name" required maxlength="120" class="w-full rounded-[var(--radius-sm)] border border-[color:var(--color-secondary)] px-3 py-2" /></div>
+            <div><label for="category-description" class="mb-1 block text-sm font-medium">Short description <span class="font-normal text-[color:var(--color-muted)]">(optional, shown on the shop)</span></label><input id="category-description" name="description" maxlength="300" class="w-full rounded-[var(--radius-sm)] border border-[color:var(--color-secondary)] px-3 py-2" /></div>
+            <div class="flex gap-3 md:col-span-2"><button type="submit" class="button-primary rounded-full px-5 py-2 text-sm font-semibold text-white" style="background:var(--color-primary);">Save category</button><button id="cancel-category-form" type="button" class="button-secondary rounded-full border border-[color:var(--color-secondary)] px-5 py-2 text-sm font-semibold">Cancel</button></div>
+          </form>
+
+          <div id="categories-list" class="divide-y divide-[color:var(--color-secondary)] text-sm"><p class="py-3 text-[color:var(--color-muted)]">Loading categories…</p></div>
+        </section>
+
         <div class="grid gap-8 lg:grid-cols-2">
           <section class="rounded-[var(--radius-lg)] bg-white p-6 shadow-[var(--shadow-soft)]"><h2 class="text-2xl font-semibold" style="font-family:var(--font-heading);">Orders</h2><div id="orders-list" class="mt-5 space-y-3 text-sm text-[color:var(--color-muted)]">Loading orders…</div></section>
           <section class="rounded-[var(--radius-lg)] bg-white p-6 shadow-[var(--shadow-soft)]"><h2 class="text-2xl font-semibold" style="font-family:var(--font-heading);">Users</h2><div id="users-list" class="mt-5 space-y-3 text-sm text-[color:var(--color-muted)]">Loading users…</div></section>
@@ -91,6 +106,7 @@ import BaseLayout from '../layouts/BaseLayout.astro';
   const loginMessage = $('#login-message');
   const dashboardMessage = $('#dashboard-message');
   const productForm = $('#product-form');
+  const categoryForm = $('#category-form');
   let products = [];
   let categories = [];
   let currentUser = null;
@@ -167,16 +183,30 @@ import BaseLayout from '../layouts/BaseLayout.astro';
     $('#stat-users').textContent = String(overview.cards.users || 0);
     $('#stat-revenue').textContent = money(overview.cards.revenueCents);
     renderProducts();
+    renderCategories();
     renderOrders(orderData.orders || []);
     renderUsers(userData.users || []);
     const select = productForm?.querySelector('[name="categoryId"]');
-    if (select) select.innerHTML = categories.map((category) => `<option value="${escapeHtml(category.id)}">${escapeHtml(category.name)}</option>`).join('');
+    if (select) select.innerHTML = categories.map((category) => `<option value="${escapeHtml(category.id)}">${categoryLabel(category)}</option>`).join('');
+  }
+
+  const categoryLabel = (category) => escapeHtml(category.name) + (Number(category.hidden) ? ' (hidden)' : '');
+
+  function renderCategories() {
+    const list = $('#categories-list');
+    if (!list) return;
+    list.innerHTML = categories.length ? categories.map((category) => {
+      const hidden = Number(category.hidden) === 1;
+      const count = Number(category.product_count || 0);
+      const details = [`${count} product${count === 1 ? '' : 's'}`, category.description ? escapeHtml(category.description) : ''].filter(Boolean).join(' · ');
+      return `<div class="flex flex-wrap items-center justify-between gap-3 py-3"><div class="min-w-0"><span class="font-medium ${hidden ? 'text-[color:var(--color-muted)]' : ''}">${escapeHtml(category.name)}</span>${hidden ? ' <span class="ml-1 rounded-full bg-[color:var(--color-surface)] px-2 py-0.5 text-xs font-semibold text-[color:var(--color-muted)]">Hidden from shop</span>' : ''}<span class="block truncate text-xs text-[color:var(--color-muted)]">${details}</span></div><div class="flex flex-wrap gap-3"><button type="button" data-category-toggle="${escapeHtml(category.id)}" data-next="${hidden ? 'show' : 'hide'}" class="admin-action font-semibold">${hidden ? 'Show on shop' : 'Hide from shop'}</button><button type="button" data-category-delete="${escapeHtml(category.id)}" class="admin-action admin-action--danger font-semibold">Delete</button></div></div>`;
+    }).join('') : '<p class="py-3 text-[color:var(--color-muted)]">No categories yet.</p>';
   }
 
   function renderProducts() {
     const table = $('#products-table');
     if (!table) return;
-    const categoryOptions = (selectedId) => categories.map((category) => `<option value="${escapeHtml(category.id)}" ${category.id === selectedId ? 'selected' : ''}>${escapeHtml(category.name)}</option>`).join('');
+    const categoryOptions = (selectedId) => categories.map((category) => `<option value="${escapeHtml(category.id)}" ${category.id === selectedId ? 'selected' : ''}>${categoryLabel(category)}</option>`).join('');
     table.innerHTML = products.length ? products.map((product) => {
       const pictureLabel = product.image_url ? 'Change picture' : 'Add picture';
       const thumbnail = `<label data-picture-control title="${pictureLabel}" class="relative flex h-14 w-14 shrink-0 cursor-pointer items-center justify-center overflow-hidden rounded-[var(--radius-sm)] border border-dashed border-[color:var(--color-secondary)] bg-[color:var(--color-surface)] text-center">${product.image_url ? `<img src="${escapeHtml(product.image_url)}" alt="" class="h-full w-full object-cover">` : '<span class="text-[0.65rem] font-semibold leading-tight text-[color:var(--color-muted)]">Add<br>photo</span>'}<input data-image="${product.id}" type="file" accept="image/*" class="sr-only" aria-label="${pictureLabel} for ${escapeHtml(product.name)}"></label>`;
@@ -334,6 +364,47 @@ import BaseLayout from '../layouts/BaseLayout.astro';
     } finally {
       controls.forEach((control) => control.classList.remove('pointer-events-none', 'opacity-60'));
       labels.forEach((label, index) => { label.textContent = previousLabels[index]; });
+    }
+  });
+
+  $('#show-category-form')?.addEventListener('click', () => { categoryForm?.reset(); categoryForm?.classList.remove('hidden'); categoryForm?.querySelector('input')?.focus(); });
+  $('#cancel-category-form')?.addEventListener('click', () => categoryForm?.classList.add('hidden'));
+
+  categoryForm?.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const data = new FormData(categoryForm);
+    try {
+      const created = await api('/api/admin/catalog/categories', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: data.get('name'), description: data.get('description') }) });
+      categoryForm.classList.add('hidden');
+      message(dashboardMessage, `${created.name} added. It shows on the shop now; add products to it from the Products list.`);
+      await loadDashboard();
+    } catch (error) { message(dashboardMessage, error.message, true); }
+  });
+
+  $('#categories-list')?.addEventListener('click', async (event) => {
+    const button = event.target.closest('button');
+    if (!button) return;
+    const category = categories.find((item) => item.id === (button.dataset.categoryToggle || button.dataset.categoryDelete));
+    if (!category) return;
+    if (button.dataset.categoryToggle) {
+      const hiding = button.dataset.next === 'hide';
+      button.disabled = true;
+      try {
+        await api(`/api/admin/catalog/categories/${encodeURIComponent(category.id)}/${hiding ? 'hide' : 'show'}`, { method: 'POST' });
+        message(dashboardMessage, hiding ? `${category.name} is hidden. It and its products no longer show on the shop.` : `${category.name} shows on the shop again.`);
+        await loadDashboard();
+      } catch (error) { message(dashboardMessage, error.message, true); }
+      finally { button.disabled = false; }
+    }
+    if (button.dataset.categoryDelete) {
+      const count = Number(category.product_count || 0);
+      if (count > 0) { message(dashboardMessage, `${category.name} still has ${count} product${count === 1 ? '' : 's'}. Move ${count === 1 ? 'it' : 'them'} to another category or delete ${count === 1 ? 'it' : 'them'} first, or hide the category instead.`, true); return; }
+      if (!confirm(`Delete the ${category.name} category? This cannot be undone.`)) return;
+      try {
+        await api(`/api/admin/catalog/categories/${encodeURIComponent(category.id)}`, { method: 'DELETE' });
+        message(dashboardMessage, `${category.name} deleted.`);
+        await loadDashboard();
+      } catch (error) { message(dashboardMessage, error.message, true); }
     }
   });
 

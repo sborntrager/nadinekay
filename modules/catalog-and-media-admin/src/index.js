@@ -19,8 +19,23 @@ async function staff(request, env, adminOnly = false) {
 const text = (value, max = 500) => String(value || "").trim().slice(0, max);
 const slug = value => text(value, 100).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/(^-|-$)/g, "");
 const generatedSku = productId => "SKU-" + productId.replace(/[^a-z0-9]/gi, "").toUpperCase();
+// Databases created before categories could be hidden or described lack these
+// columns. Add them on first use so no manual migration is needed.
+let categorySchemaReady = false;
+async function ensureCategorySchema(env) {
+  if (categorySchemaReady) return;
+  const columns = new Set((await env.DB.prepare("PRAGMA table_info(catalog_categories)").all()).results.map(column => column.name));
+  const additions = [];
+  if (!columns.has("description")) additions.push("ALTER TABLE catalog_categories ADD COLUMN description TEXT");
+  if (!columns.has("hidden")) additions.push("ALTER TABLE catalog_categories ADD COLUMN hidden INTEGER NOT NULL DEFAULT 0");
+  for (const statement of additions) {
+    try { await env.DB.prepare(statement).run(); }
+    catch (error) { if (!/duplicate column/i.test(String(error?.message))) throw error; }
+  }
+  categorySchemaReady = true;
+}
 async function publicProducts(env) {
-  const result = await env.DB.prepare("SELECT p.id,p.name,p.slug,p.sku,p.description,p.price_cents,p.metadata_json,c.id AS category_id,c.name AS category,c.slug AS category_slug,v.name AS vendor,(SELECT public_url FROM catalog_product_assets a WHERE a.product_id=p.id ORDER BY position LIMIT 1) AS image_url FROM catalog_products p LEFT JOIN catalog_categories c ON c.id=p.category_id LEFT JOIN catalog_vendors v ON v.id=p.vendor_id WHERE p.status='published' ORDER BY c.name,p.name").all();
+  const result = await env.DB.prepare("SELECT p.id,p.name,p.slug,p.sku,p.description,p.price_cents,p.metadata_json,c.id AS category_id,c.name AS category,c.slug AS category_slug,v.name AS vendor,(SELECT public_url FROM catalog_product_assets a WHERE a.product_id=p.id ORDER BY position LIMIT 1) AS image_url FROM catalog_products p LEFT JOIN catalog_categories c ON c.id=p.category_id LEFT JOIN catalog_vendors v ON v.id=p.vendor_id WHERE p.status='published' AND COALESCE(c.hidden,0)=0 ORDER BY c.name,p.name").all();
   // no-cache: browsers check back every time, so new pictures and price changes show on the next page load.
   return Response.json({ products: result.results }, { headers: { "Cache-Control": "no-cache" } });
 }
@@ -29,9 +44,15 @@ async function listAdminProducts(request, env) {
   const result = await env.DB.prepare("SELECT p.id,p.category_id,p.vendor_id,p.name,p.slug,p.sku,p.description,p.price_cents,p.status,p.metadata_json,p.updated_at,c.name AS category,(SELECT public_url FROM catalog_product_assets a WHERE a.product_id=p.id ORDER BY position LIMIT 1) AS image_url FROM catalog_products p LEFT JOIN catalog_categories c ON c.id=p.category_id ORDER BY p.updated_at DESC LIMIT 250").all();
   return json({ products: result.results });
 }
+// The public list leaves out hidden categories; the staff list includes them
+// with a product count so the admin page can explain why one can't be deleted.
 async function listCategories(request, env, requireStaff = false) {
-  if (requireStaff) await staff(request, env);
-  const result = await env.DB.prepare("SELECT id,name,slug,created_at FROM catalog_categories ORDER BY name").all();
+  if (requireStaff) {
+    await staff(request, env);
+    const result = await env.DB.prepare("SELECT c.id,c.name,c.slug,c.description,c.hidden,c.created_at,(SELECT COUNT(*) FROM catalog_products p WHERE p.category_id=c.id) AS product_count FROM catalog_categories c ORDER BY c.name").all();
+    return json({ categories: result.results });
+  }
+  const result = await env.DB.prepare("SELECT id,name,slug,description,created_at FROM catalog_categories WHERE hidden=0 ORDER BY name").all();
   return json({ categories: result.results });
 }
 async function createCategory(request, env) {
@@ -39,10 +60,35 @@ async function createCategory(request, env) {
   const body = await request.json().catch(() => null);
   const name = text(body?.name, 120);
   const categorySlug = slug(body?.slug || name);
-  if (!name || !categorySlug) throw new HttpError(400, "Name and slug are required");
+  if (!name || !categorySlug) throw new HttpError(400, "Enter a category name");
+  const duplicate = await env.DB.prepare("SELECT name FROM catalog_categories WHERE slug=? OR lower(name)=lower(?)").bind(categorySlug, name).first();
+  if (duplicate) throw new HttpError(409, "There is already a category called " + duplicate.name + ".");
   const categoryId = id();
-  await env.DB.prepare("INSERT INTO catalog_categories (id,name,slug) VALUES (?, ?, ?)").bind(categoryId, name, categorySlug).run();
-  return json({ id: categoryId, name, slug: categorySlug }, 201);
+  const description = text(body?.description, 300) || null;
+  try {
+    await env.DB.prepare("INSERT INTO catalog_categories (id,name,slug,description) VALUES (?, ?, ?, ?)").bind(categoryId, name, categorySlug, description).run();
+  } catch (error) {
+    if (/UNIQUE/i.test(String(error?.message))) throw new HttpError(409, "There is already a category called " + name + ".");
+    throw error;
+  }
+  return json({ id: categoryId, name, slug: categorySlug, description, hidden: 0 }, 201);
+}
+async function setCategoryHidden(request, env, categoryId, hidden) {
+  await staff(request, env);
+  const result = await env.DB.prepare("UPDATE catalog_categories SET hidden=? WHERE id=?").bind(hidden ? 1 : 0, categoryId).run();
+  if (result.meta.changes < 1) throw new HttpError(404, "Category not found");
+  return json({ ok: true, hidden: hidden ? 1 : 0 });
+}
+// Only empty categories can be deleted, so no product is ever left without one.
+async function deleteCategory(request, env, categoryId) {
+  await staff(request, env, true);
+  const category = await env.DB.prepare("SELECT c.name,(SELECT COUNT(*) FROM catalog_products p WHERE p.category_id=c.id) AS product_count FROM catalog_categories c WHERE c.id=?").bind(categoryId).first();
+  if (!category) throw new HttpError(404, "Category not found");
+  const count = Number(category.product_count);
+  if (count > 0) throw new HttpError(409, category.name + " still has " + count + " product" + (count === 1 ? "" : "s") + " (including any drafts or hidden ones). Move them to another category or delete them first.");
+  const result = await env.DB.prepare("DELETE FROM catalog_categories WHERE id=?").bind(categoryId).run();
+  if (result.meta.changes < 1) throw new HttpError(404, "Category not found");
+  return json({ ok: true });
 }
 async function createProduct(request, env) {
   await staff(request, env);
@@ -142,12 +188,17 @@ export default {
   async fetch(request, env) {
     const path = new URL(request.url).pathname;
     const product = path.match(/^\/api\/admin\/catalog\/products\/([^/]+)(?:\/(publish|hide|assets))?$/);
+    const category = path.match(/^\/api\/admin\/catalog\/categories\/([^/]+)(?:\/(hide|show))?$/);
     try {
       if (request.method === "GET" && path === "/health") return json({ ok: true });
+      await ensureCategorySchema(env);
       if (request.method === "GET" && path === "/api/catalog/products") return publicProducts(env);
       if (request.method === "GET" && path === "/api/catalog/categories") return await listCategories(request, env);
       if (request.method === "GET" && path === "/api/admin/catalog/categories") return await listCategories(request, env, true);
       if (request.method === "POST" && path === "/api/admin/catalog/categories") return await createCategory(request, env);
+      if (request.method === "POST" && category?.[2] === "hide") return await setCategoryHidden(request, env, category[1], true);
+      if (request.method === "POST" && category?.[2] === "show") return await setCategoryHidden(request, env, category[1], false);
+      if (request.method === "DELETE" && category && !category[2]) return await deleteCategory(request, env, category[1]);
       if (request.method === "GET" && path === "/api/admin/catalog/products") return await listAdminProducts(request, env);
       if (request.method === "POST" && path === "/api/admin/catalog/products") return await createProduct(request, env);
       if (request.method === "PATCH" && product && !product[2]) return await updateProduct(request, env, product[1]);

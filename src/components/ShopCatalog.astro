@@ -91,10 +91,15 @@ const categories = [
     ],
   },
 ];
+
+// Colors, descriptions, and order for the original categories. The page script
+// uses these for categories from the database and falls back to a palette color
+// for categories added later in the admin dashboard.
+const baseCategories = categories.map(({ slug, description, colors }) => ({ slug, description, colors }));
 ---
 
 <nav aria-label="Product categories" class="mb-16">
-  <div class="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+  <div id="category-tiles" class="grid gap-5 sm:grid-cols-2 lg:grid-cols-3" data-base-categories={JSON.stringify(baseCategories)}>
     {categories.map((category) => (
       <a
         href={`#${category.slug}`}
@@ -120,7 +125,7 @@ const categories = [
   </div>
 </nav>
 
-<div class="space-y-5" aria-label="Products by category">
+<div id="category-sections" class="space-y-5" aria-label="Products by category">
   {categories.map((category, categoryIndex) => (
     <details
       id={category.slug}
@@ -167,53 +172,108 @@ const categories = [
 </div>
 
 <script>
-  document.querySelectorAll('[data-category-link]').forEach((link) => {
-    link.addEventListener('click', (event) => {
-      const targetId = link.getAttribute('href')?.slice(1);
-      const target = targetId ? document.getElementById(targetId) : null;
-      if (!(target instanceof HTMLDetailsElement)) return;
-
-      event.preventDefault();
-      target.open = true;
-      target.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      history.replaceState(null, '', `#${targetId}`);
-    });
-  });
-
-  const hashTarget = document.getElementById(window.location.hash.slice(1));
-  if (hashTarget instanceof HTMLDetailsElement) hashTarget.open = true;
+  // The page is first drawn from the built-in category list above. Once the
+  // catalog API answers, it is redrawn from the categories and products managed
+  // in the admin dashboard: hidden categories drop out and new ones appear.
+  const tiles = document.getElementById('category-tiles');
+  const sections = document.getElementById('category-sections');
+  const baseCategories = JSON.parse(tiles?.dataset.baseCategories || '[]');
+  const palette = baseCategories.map((category) => category.colors);
 
   const escapeHtml = (value) => String(value ?? '').replace(/[&<>'"]/g, (character) => ({
     '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;',
   })[character]);
   const money = (cents) => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(Number(cents || 0) / 100);
+  const colorsFor = (slug) => {
+    const base = baseCategories.find((category) => category.slug === slug);
+    if (base) return base.colors;
+    const hash = [...slug].reduce((total, character) => (total * 31 + character.charCodeAt(0)) >>> 0, 0);
+    return palette[hash % palette.length] || ['#BFE6F5', '#4FB8E0'];
+  };
 
-  fetch('/api/catalog/products')
-    .then((response) => response.ok ? response.json() : Promise.reject())
-    .then(({ products = [] }) => {
-      document.querySelectorAll('[data-category]').forEach((section) => {
-        const categoryProducts = products.filter((product) => product.category_slug === section.dataset.category);
-        const grid = section.querySelector('[data-product-grid]');
-        if (!grid || !categoryProducts.length) return;
-        grid.innerHTML = categoryProducts.map((product) => `
-          <article class="grid overflow-hidden rounded-[var(--radius-md)] border border-[color:var(--color-secondary)] sm:grid-cols-[10rem_1fr]">
-            <div class="flex min-h-40 items-center justify-center bg-[color:var(--color-surface)]">
-              ${product.image_url ? `<img src="${escapeHtml(product.image_url)}" alt="${escapeHtml(product.name)}" class="h-full min-h-40 w-full object-cover">` : '<span class="flex h-20 w-20 items-center justify-center rounded-full border-4 border-white bg-[color:var(--color-secondary)] text-2xl text-white" aria-hidden="true">✦</span>'}
-            </div>
-            <div class="flex flex-col p-5">
-              <p class="text-xs font-semibold uppercase tracking-wide" style="color:var(--color-accent);">${escapeHtml(product.category)}</p>
-              <h3 class="mt-1 text-lg font-semibold" style="font-family:var(--font-heading);">${escapeHtml(product.name)}</h3>
-              <p class="mt-2 flex-1 text-sm leading-6 text-[color:var(--color-muted)]">${escapeHtml(product.description)}</p>
-              <div class="mt-5 flex items-center justify-between gap-3">
-                <span class="font-semibold" style="color:var(--color-primary-dark);">${money(product.price_cents)}</span>
-                <a href="/contact?product=${encodeURIComponent(product.name)}" class="button-link button-primary rounded-full px-4 py-2 text-sm font-semibold text-white" style="background:var(--color-primary);">Buy</a>
-              </div>
-            </div>
-          </article>
-        `).join('');
-      });
+  function openSection(id, scroll = false) {
+    const target = id ? document.getElementById(id) : null;
+    if (!(target instanceof HTMLDetailsElement)) return false;
+    target.open = true;
+    if (scroll) target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    return true;
+  }
+
+  tiles?.addEventListener('click', (event) => {
+    const link = event.target.closest('[data-category-link]');
+    const targetId = link?.getAttribute('href')?.slice(1);
+    if (!openSection(targetId, true)) return;
+    event.preventDefault();
+    history.replaceState(null, '', `#${targetId}`);
+  });
+  openSection(window.location.hash.slice(1));
+
+  const tile = (category) => {
+    const [from, to] = colorsFor(category.slug);
+    return `
+      <a href="#${escapeHtml(category.slug)}" data-category-link class="group overflow-hidden rounded-[var(--radius-lg)] border border-[color:var(--color-secondary)] bg-white shadow-[var(--shadow-soft)] transition hover:-translate-y-1">
+        <div class="flex h-32 items-center justify-center" style="background:linear-gradient(135deg, ${from}, ${to});">
+          <span class="flex h-16 w-16 items-center justify-center rounded-full border-4 border-white/60 bg-white/15 text-2xl text-white">✦</span>
+        </div>
+        <div class="p-5">
+          <p class="mb-1 text-xs font-semibold uppercase tracking-wide" style="color:var(--color-accent);">Shop category</p>
+          <h2 class="text-xl font-semibold" style="font-family:var(--font-heading);">${escapeHtml(category.name)}</h2>
+          <p class="mt-2 text-sm text-[color:var(--color-muted)]">${escapeHtml(category.description)}</p>
+          <span class="mt-4 inline-flex items-center gap-2 text-sm font-semibold" style="color:var(--color-primary-dark);">
+            View products <span aria-hidden="true" class="transition-transform group-hover:translate-x-1">→</span>
+          </span>
+        </div>
+      </a>`;
+  };
+
+  const productCard = (product) => `
+    <article class="grid overflow-hidden rounded-[var(--radius-md)] border border-[color:var(--color-secondary)] sm:grid-cols-[10rem_1fr]">
+      <div class="flex min-h-40 items-center justify-center bg-[color:var(--color-surface)]">
+        ${product.image_url ? `<img src="${escapeHtml(product.image_url)}" alt="${escapeHtml(product.name)}" class="h-full min-h-40 w-full object-cover">` : '<span class="flex h-20 w-20 items-center justify-center rounded-full border-4 border-white bg-[color:var(--color-secondary)] text-2xl text-white" aria-hidden="true">✦</span>'}
+      </div>
+      <div class="flex flex-col p-5">
+        <p class="text-xs font-semibold uppercase tracking-wide" style="color:var(--color-accent);">${escapeHtml(product.category)}</p>
+        <h3 class="mt-1 text-lg font-semibold" style="font-family:var(--font-heading);">${escapeHtml(product.name)}</h3>
+        <p class="mt-2 flex-1 text-sm leading-6 text-[color:var(--color-muted)]">${escapeHtml(product.description)}</p>
+        <div class="mt-5 flex items-center justify-between gap-3">
+          <span class="font-semibold" style="color:var(--color-primary-dark);">${money(product.price_cents)}</span>
+          <a href="/contact?product=${encodeURIComponent(product.name)}" class="button-link button-primary rounded-full px-4 py-2 text-sm font-semibold text-white" style="background:var(--color-primary);">Buy</a>
+        </div>
+      </div>
+    </article>`;
+
+  const section = (category, products, open) => `
+    <details id="${escapeHtml(category.slug)}" data-category="${escapeHtml(category.slug)}" class="scroll-mt-44 overflow-hidden rounded-[var(--radius-lg)] border border-[color:var(--color-secondary)] bg-white shadow-[var(--shadow-soft)]"${open ? ' open' : ''}>
+      <summary class="flex cursor-pointer list-none items-center justify-between gap-4 bg-[color:var(--color-surface)] px-6 py-5 marker:content-none">
+        <span>
+          <span class="block text-2xl font-semibold" style="font-family:var(--font-heading);">${escapeHtml(category.name)}</span>
+          <span class="mt-1 block text-sm text-[color:var(--color-muted)]">${escapeHtml(category.description)}</span>
+        </span>
+        <span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-xl text-white" style="background:var(--color-primary);" aria-hidden="true">+</span>
+      </summary>
+      <div data-product-grid class="grid gap-6 border-t border-[color:var(--color-secondary)] p-6 md:grid-cols-2">
+        ${products.length ? products.map(productCard).join('') : '<p class="text-sm text-[color:var(--color-muted)] md:col-span-2">New products are coming soon.</p>'}
+      </div>
+    </details>`;
+
+  const loadJson = (url) => fetch(url).then((response) => response.ok ? response.json() : Promise.reject(new Error(url)));
+  Promise.all([loadJson('/api/catalog/categories'), loadJson('/api/catalog/products')])
+    .then(([{ categories = [] }, { products = [] }]) => {
+      if (!tiles || !sections || !categories.length) return;
+      // Original categories keep their order; ones added later follow, oldest first.
+      const rank = (category) => {
+        const index = baseCategories.findIndex((base) => base.slug === category.slug);
+        return index === -1 ? baseCategories.length : index;
+      };
+      const ordered = categories
+        .map((category) => ({ ...category, description: category.description || baseCategories.find((base) => base.slug === category.slug)?.description || '' }))
+        .sort((a, b) => rank(a) - rank(b) || String(a.created_at).localeCompare(String(b.created_at)) || a.name.localeCompare(b.name));
+      const openId = window.location.hash.slice(1);
+      const openIndex = Math.max(0, ordered.findIndex((category) => category.slug === openId));
+      tiles.innerHTML = ordered.map(tile).join('');
+      sections.innerHTML = ordered.map((category, index) => section(category, products.filter((product) => product.category_slug === category.slug), index === openIndex)).join('');
     })
     .catch(() => {
-      // The static seed catalog remains visible until Cloudflare bindings are configured.
+      // Keep the built-in catalog if the API is unavailable.
     });
 </script>

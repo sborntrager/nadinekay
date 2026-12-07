@@ -66,7 +66,23 @@ export const products = [
     colors: ['#F7B8CE', '#D9A875'],
   },
 ];
+
+const categorySlug = (name: string) => name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '');
 ---
 <div class="grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
-  {products.map((p) => <ProductCard {...p} />)}
+  {products.map((p) => <div class="contents" data-home-category={categorySlug(p.category)}><ProductCard {...p} /></div>)}
 </div>
+
+<script>
+  // Leave out cards for categories that were hidden or deleted in the admin dashboard.
+  fetch('/api/catalog/categories')
+    .then((response) => response.ok ? response.json() : Promise.reject())
+    .then(({ categories = [] }) => {
+      if (!categories.length) return;
+      const visible = new Set(categories.map((category) => category.slug));
+      document.querySelectorAll<HTMLElement>('[data-home-category]').forEach((card) => {
+        card.style.display = visible.has(card.dataset.homeCategory || '') ? '' : 'none';
+      });
+    })
+    .catch(() => {});
+</script>
