@@ -21,7 +21,8 @@ const slug = value => text(value, 100).toLowerCase().replace(/[^a-z0-9]+/g, "-")
 const generatedSku = productId => "SKU-" + productId.replace(/[^a-z0-9]/gi, "").toUpperCase();
 async function publicProducts(env) {
   const result = await env.DB.prepare("SELECT p.id,p.name,p.slug,p.sku,p.description,p.price_cents,p.metadata_json,c.id AS category_id,c.name AS category,c.slug AS category_slug,v.name AS vendor,(SELECT public_url FROM catalog_product_assets a WHERE a.product_id=p.id ORDER BY position LIMIT 1) AS image_url FROM catalog_products p LEFT JOIN catalog_categories c ON c.id=p.category_id LEFT JOIN catalog_vendors v ON v.id=p.vendor_id WHERE p.status='published' ORDER BY c.name,p.name").all();
-  return Response.json({ products: result.results }, { headers: { "Cache-Control": "public, max-age=60" } });
+  // no-cache: browsers check back every time, so new pictures and price changes show on the next page load.
+  return Response.json({ products: result.results }, { headers: { "Cache-Control": "no-cache" } });
 }
 async function listAdminProducts(request, env) {
   await staff(request, env);
@@ -75,7 +76,8 @@ async function deleteProduct(request, env, productId) {
   if (assets.results.length && (!env.MEDIA_BUCKET || typeof env.MEDIA_BUCKET.delete !== "function")) throw new HttpError(503, "Media storage is unavailable");
   await Promise.all(assets.results.map(asset => env.MEDIA_BUCKET.delete(asset.r2_key)));
   const result = await env.DB.prepare("DELETE FROM catalog_products WHERE id=?").bind(productId).run();
-  if (result.meta.changes !== 1) throw new HttpError(404, "Product not found");
+  // D1 counts the cascaded picture rows too, so a product with pictures reports more than 1.
+  if (result.meta.changes < 1) throw new HttpError(404, "Product not found");
   return json({ ok: true });
 }
 async function setStatus(request, env, productId, status) {
@@ -84,20 +86,56 @@ async function setStatus(request, env, productId, status) {
   if (result.meta.changes !== 1) throw new HttpError(404, "Product not found");
   return json({ ok: true, status });
 }
+// Formats every browser can display. The type is read from the file itself,
+// so a wrong or missing Content-Type header (common for phone photos) is fine.
+const IMAGE_EXTENSIONS = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "image/gif": "gif", "image/avif": "avif" };
+function detectImageType(bytes) {
+  const ascii = (start, end) => String.fromCharCode(...bytes.slice(start, end));
+  if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return "image/jpeg";
+  if (ascii(0, 8) === "\x89PNG\r\n\x1a\n") return "image/png";
+  if (ascii(0, 4) === "GIF8") return "image/gif";
+  if (ascii(0, 4) === "RIFF" && ascii(8, 12) === "WEBP") return "image/webp";
+  if (ascii(4, 8) === "ftyp" && ["avif", "avis"].includes(ascii(8, 12))) return "image/avif";
+  if (ascii(4, 8) === "ftyp" && ["heic", "heix", "hevc", "hevx", "heim", "heis", "mif1", "msf1"].includes(ascii(8, 12))) return "image/heic";
+  return null;
+}
+// The admin page URI-encodes the alt text because fetch() rejects header values
+// with characters such as curly apostrophes, em dashes, or emoji.
+function altText(request) {
+  const raw = request.headers.get("X-Alt-Text") || "";
+  try { return text(decodeURIComponent(raw), 250); } catch { return text(raw, 250); }
+}
 async function uploadAsset(request, env, productId) {
   await staff(request, env);
-  const type = request.headers.get("Content-Type") || "";
-  const size = Number(request.headers.get("Content-Length") || 0);
-  if (!/^image\//.test(type) || !request.body) throw new HttpError(400, "Upload an image");
-  if (!size || size > Number(env.MAX_MEDIA_BYTES || 10_485_760)) throw new HttpError(413, "Image is too large");
+  if (!env.MEDIA_BUCKET || typeof env.MEDIA_BUCKET.put !== "function") throw new HttpError(503, "Media storage is unavailable");
+  const limit = Number(env.MAX_MEDIA_BYTES || 10_485_760);
+  const tooLarge = "This picture is larger than " + Math.round(limit / 1_048_576) + " MB. Please choose a smaller picture.";
+  if (Number(request.headers.get("Content-Length") || 0) > limit) throw new HttpError(413, tooLarge);
   const exists = await env.DB.prepare("SELECT id FROM catalog_products WHERE id=?").bind(productId).first();
   if (!exists) throw new HttpError(404, "Product not found");
+  // Buffer the upload so its size is known even when no Content-Length was sent.
+  const body = await request.arrayBuffer();
+  if (!body.byteLength) throw new HttpError(400, "Choose a picture to upload");
+  if (body.byteLength > limit) throw new HttpError(413, tooLarge);
+  const type = detectImageType(new Uint8Array(body, 0, Math.min(body.byteLength, 16)));
+  if (type === "image/heic") throw new HttpError(415, "iPhone HEIC photos can't be shown on the website. Please upload a JPG or PNG.");
+  if (!IMAGE_EXTENSIONS[type]) throw new HttpError(415, "Please upload a JPG, PNG, WebP, or GIF picture.");
   const assetId = id();
-  const key = "catalog/" + productId + "/" + assetId + "." + type.split("/")[1].replace(/[^a-z0-9]/gi, "");
-  await env.MEDIA_BUCKET.put(key, request.body, { httpMetadata: { contentType: type } });
+  const key = "catalog/" + productId + "/" + assetId + "." + IMAGE_EXTENSIONS[type];
+  await env.MEDIA_BUCKET.put(key, body, { httpMetadata: { contentType: type } });
   const url = env.PUBLIC_MEDIA_BASE_URL.replace(/\/$/, "") + "/" + key;
-  await env.DB.prepare("INSERT INTO catalog_product_assets (id,product_id,r2_key,public_url,content_type,alt_text,position) VALUES (?, ?, ?, ?, ?, ?, COALESCE((SELECT MAX(position)+1 FROM catalog_product_assets WHERE product_id=?),0))")
-    .bind(assetId, productId, key, url, type, text(request.headers.get("X-Alt-Text"), 250) || null, productId).run();
+  // The product's picture is the asset at position 0, so a new upload goes
+  // first and replaces what the shop shows. Older uploads are kept behind it.
+  try {
+    await env.DB.batch([
+      env.DB.prepare("UPDATE catalog_product_assets SET position=position+1 WHERE product_id=?").bind(productId),
+      env.DB.prepare("INSERT INTO catalog_product_assets (id,product_id,r2_key,public_url,content_type,alt_text,position) VALUES (?, ?, ?, ?, ?, ?, 0)")
+        .bind(assetId, productId, key, url, type, altText(request) || null),
+    ]);
+  } catch (error) {
+    await env.MEDIA_BUCKET.delete(key).catch(() => null);
+    throw error;
+  }
   return json({ id: assetId, url }, 201);
 }
 export default {
