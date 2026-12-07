@@ -3,7 +3,7 @@
 // The module is written as a standalone Worker. This site runs it inside the
 // Pages _worker.js instead, so this file fills the gaps that setup would
 // otherwise cover by hand:
-//   - The module's tables are created on first use from its own migration file,
+//   - The module's tables are created on first use (see buffer-social-schema.js),
 //     because this project deploys through git and cannot run remote D1
 //     migrations. Every statement is CREATE ... IF NOT EXISTS.
 //   - Social media uploads (including videos) get their own size limit,
@@ -14,7 +14,7 @@
 // Only the module's own routes are forwarded to it; see isBufferPath().
 
 import bufferModule from '../modules/buffer-social-operations/src/index.js';
-import schemaSql from '../modules/buffer-social-operations/migrations/0001_buffer_social_operations.sql';
+import schemaStatements from './buffer-social-schema.js';
 
 const BUFFER_API_URL = 'https://api.buffer.com';
 const LOOKUP_RETRY_MS = 60_000;
@@ -36,8 +36,7 @@ export function isBufferPath(pathname) {
 let schemaReady = null;
 function ensureSchema(env) {
   schemaReady ??= (async () => {
-    const statements = schemaSql.replace(/--[^\n]*/g, '').split(';').map((statement) => statement.trim()).filter(Boolean);
-    await env.DB.batch(statements.map((statement) => env.DB.prepare(statement)));
+    await env.DB.batch(schemaStatements.map((statement) => env.DB.prepare(statement)));
   })().catch((error) => {
     schemaReady = null;
     throw error;
