@@ -1,0 +1,37 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  // Every "replace-with-..." value must be set by the host project. See README "Setup".
+  "name": "replace-with-project-buffer-social",
+  "main": "src/index.js",
+  "compatibility_date": "2026-09-10",
+  // Route the Worker on the admin UI's own origin so the auth_session cookie reaches it.
+  "routes": [
+    { "pattern": "replace-with-app-host/api/admin/buffer/*", "zone_name": "replace-with-zone-name" },
+    { "pattern": "replace-with-app-host/api/admin/media*", "zone_name": "replace-with-zone-name" },
+    { "pattern": "replace-with-app-host/api/admin/social-posts*", "zone_name": "replace-with-zone-name" }
+  ],
+  // Same D1 database as cloudflare-magic-link-auth (auth_users and auth_sessions must exist in it).
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "replace-with-shared-project-d1",
+      "database_id": "replace-with-d1-database-id",
+      "migrations_dir": "migrations"
+    }
+  ],
+  // Bucket served through a public custom domain; that domain goes in PUBLIC_MEDIA_BASE_URL.
+  "r2_buckets": [
+    {
+      "binding": "MEDIA_BUCKET",
+      "bucket_name": "replace-with-media-bucket"
+    }
+  ],
+  // Secret, never in this file: BUFFER_API_KEY (npx wrangler secret put BUFFER_API_KEY).
+  "vars": {
+    "APP_ORIGIN": "http://localhost:4321",
+    "BUFFER_ORGANIZATION_ID": "replace-with-buffer-organization-id",
+    "PUBLIC_MEDIA_BASE_URL": "replace-with-public-media-base-url",
+    "MAX_MEDIA_BYTES": "10485760",
+    "BUFFER_TIMEOUT_MS": "10000"
+  }
+}

@@ -1,0 +1,572 @@
+---
+import BaseLayout from '../../layouts/BaseLayout.astro';
+
+const input = 'w-full rounded-[var(--radius-sm)] border border-[color:var(--color-secondary)] bg-white px-3 py-2';
+const card = 'rounded-[var(--radius-lg)] bg-white p-6 shadow-[var(--shadow-soft)]';
+const heading = 'text-2xl font-semibold';
+---
+
+<BaseLayout title="Social media | Nadine Kay" description="Write social media posts and send them to Buffer.">
+  <section class="min-h-[calc(100vh-9rem)] bg-[color:var(--color-surface)] px-6 py-12">
+    <div class="mx-auto max-w-6xl">
+      <div class="mb-8 flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
+        <div>
+          <p class="mb-2 text-xs font-semibold uppercase tracking-[0.2em]" style="color:var(--color-accent);">Nadine Kay admin</p>
+          <h1 class="text-4xl font-semibold" style="font-family:var(--font-heading);">Social media</h1>
+          <p class="mt-2 text-[color:var(--color-muted)]">Write a post, add a picture or video, and send it to your Buffer channels.</p>
+        </div>
+        <a href="/admin/" class="button-secondary rounded-full border border-[color:var(--color-primary)] px-5 py-2 text-sm font-semibold" style="color:var(--color-primary-dark);">← Back to dashboard</a>
+      </div>
+
+      <p id="social-message" class="fixed inset-x-4 bottom-4 z-50 mx-auto hidden max-w-lg cursor-pointer rounded-[var(--radius-sm)] px-4 py-3 text-sm shadow-lg" role="status" aria-live="polite" title="Click to dismiss"></p>
+
+      <div id="social-loading" class={card}><p class="text-[color:var(--color-muted)]">Loading…</p></div>
+
+      <div id="signin-needed" class={`${card} hidden`}>
+        <h2 class={heading} style="font-family:var(--font-heading);">Please sign in</h2>
+        <p class="mt-2 text-[color:var(--color-muted)]">Sign in on the <a href="/admin/" class="font-semibold underline" style="color:var(--color-primary-dark);">admin page</a> first, then come back here.</p>
+      </div>
+
+      <section id="setup-card" class={`${card} hidden`}>
+        <h2 class={heading} style="font-family:var(--font-heading);">Connect Buffer</h2>
+        <div id="setup-body" class="mt-3 space-y-3 text-sm leading-6"></div>
+        <button id="setup-recheck" type="button" class="button-secondary mt-5 rounded-full border border-[color:var(--color-secondary)] px-5 py-2 text-sm font-semibold">Check again</button>
+      </section>
+
+      <div id="social-app" class="hidden space-y-8">
+        <div class="grid gap-8 lg:grid-cols-[minmax(0,1fr)_20rem]">
+          <section class={card}>
+            <h2 class={heading} style="font-family:var(--font-heading);">New post</h2>
+            <form id="post-form" class="mt-5 space-y-5">
+              <div>
+                <label for="post-body" class="mb-1 block text-sm font-medium">Post text</label>
+                <textarea id="post-body" name="body" rows="6" maxlength="10000" required class={input}></textarea>
+                <p id="post-count" class="mt-1 text-xs text-[color:var(--color-muted)]">0 characters</p>
+              </div>
+
+              <fieldset>
+                <legend class="mb-2 block text-sm font-medium">Post to</legend>
+                <div id="post-channels" class="grid gap-2 sm:grid-cols-2"></div>
+              </fieldset>
+
+              <div>
+                <p class="mb-2 text-sm font-medium">Picture or video <span class="font-normal text-[color:var(--color-muted)]">(optional, Instagram needs one)</span></p>
+                <div id="media-selected" class="mb-3 hidden items-center gap-3 rounded-[var(--radius-sm)] border border-[color:var(--color-secondary)] bg-[color:var(--color-surface)] p-3"></div>
+                <div class="flex flex-wrap items-center gap-3">
+                  <label class="admin-action relative cursor-pointer font-semibold"><span id="media-upload-label">Upload picture or video</span><input id="media-input" type="file" accept="image/*,video/mp4,video/quicktime,.mov,.mp4,.m4v" class="sr-only"></label>
+                  <button id="media-recent-toggle" type="button" class="admin-action font-semibold">Use a recent upload</button>
+                </div>
+                <div id="media-recent" class="mt-3 hidden grid grid-cols-3 gap-2 sm:grid-cols-5"></div>
+              </div>
+
+              <fieldset>
+                <legend class="mb-2 block text-sm font-medium">When</legend>
+                <div class="space-y-2 text-sm">
+                  <label class="flex items-center gap-2"><input type="radio" name="when" value="queue" checked> Add to my Buffer queue (next open time slot)</label>
+                  <label class="flex flex-wrap items-center gap-2"><input type="radio" name="when" value="schedule"> Schedule for <input id="post-schedule" name="scheduledFor" type="datetime-local" class="rounded-[var(--radius-sm)] border border-[color:var(--color-secondary)] bg-white px-2 py-1"></label>
+                </div>
+              </fieldset>
+
+              <div>
+                <label for="post-title" class="mb-1 block text-sm font-medium">Label <span class="font-normal text-[color:var(--color-muted)]">(optional, only shown here)</span></label>
+                <input id="post-title" name="title" maxlength="200" class={input} />
+              </div>
+
+              <div class="flex flex-wrap gap-3">
+                <button id="post-send" type="submit" data-action="send" class="button-primary hidden rounded-full px-5 py-2 text-sm font-semibold text-white" style="background:var(--color-primary);">Send to Buffer</button>
+                <button id="post-draft" type="submit" data-action="draft" class="button-secondary rounded-full border border-[color:var(--color-primary)] px-5 py-2 text-sm font-semibold" style="color:var(--color-primary-dark);">Save as draft</button>
+              </div>
+            </form>
+          </section>
+
+          <section class={card}>
+            <div class="flex items-center justify-between gap-3">
+              <h2 class={heading} style="font-family:var(--font-heading);">Channels</h2>
+              <button id="channels-sync" type="button" class="admin-action hidden font-semibold">Sync from Buffer</button>
+            </div>
+            <p class="mt-1 text-xs text-[color:var(--color-muted)]">Connect or remove channels in Buffer, then sync.</p>
+            <div id="channels-list" class="mt-4 space-y-2 text-sm"></div>
+          </section>
+        </div>
+
+        <section class={card}>
+          <div class="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
+            <div>
+              <h2 class={heading} style="font-family:var(--font-heading);">Posts</h2>
+              <p class="mt-1 text-xs text-[color:var(--color-muted)]">Posts can't be edited after saving yet. To change one, write a new post.</p>
+            </div>
+            <select id="posts-filter" class="rounded-[var(--radius-sm)] border border-[color:var(--color-secondary)] bg-white px-3 py-2 text-sm" aria-label="Show posts">
+              <option value="">All posts</option>
+              <option value="draft">Drafts</option>
+              <option value="approved">Approved</option>
+              <option value="queued">Sent to Buffer</option>
+              <option value="failed">Needs attention</option>
+            </select>
+          </div>
+          <div id="posts-list" class="mt-5 space-y-3"></div>
+        </section>
+      </div>
+    </div>
+  </section>
+</BaseLayout>
+
+<script>
+  const $ = (selector) => document.querySelector(selector);
+  const show = (element, visible = true) => element?.classList.toggle('hidden', !visible);
+  const toast = $('#social-message');
+  const form = $('#post-form');
+  const state = { role: null, setup: null, channels: [], posts: [], media: [], selectedMedia: null };
+
+  const escapeHtml = (value) => String(value ?? '').replace(/[&<>'"]/g, (character) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;' })[character]);
+  const isAdmin = () => state.role === 'admin';
+  const toDate = (value) => value ? new Date(/[zZ]|[+-]\d\d:\d\d$/.test(value) ? value : value.replace(' ', 'T') + 'Z') : null;
+  const formatTime = (value) => { const date = toDate(value); return date && !Number.isNaN(date.getTime()) ? new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(date) : ''; };
+  const megabytes = (bytes) => `${Math.round(Number(bytes) / 1_048_576)} MB`;
+
+  function message(text, error = false, { persist = false } = {}) {
+    if (!toast) return;
+    toast.textContent = text;
+    toast.classList.remove('hidden', 'bg-red-50', 'text-red-700', 'bg-green-50', 'text-green-700');
+    toast.classList.add(...(error ? ['bg-red-50', 'text-red-700'] : ['bg-green-50', 'text-green-700']));
+    clearTimeout(Number(toast.dataset.timer));
+    if (!error && !persist) toast.dataset.timer = String(setTimeout(() => toast.classList.add('hidden'), 6000));
+  }
+  toast?.addEventListener('click', () => toast.classList.add('hidden'));
+
+  async function api(url, options = {}) {
+    let response;
+    try { response = await fetch(url, { credentials: 'same-origin', ...options }); }
+    catch { throw new Error('Could not reach the website. Check your internet connection and try again.'); }
+    const payload = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      const error = new Error(payload.error || `Request failed (${response.status})`);
+      error.status = response.status;
+      throw error;
+    }
+    return payload;
+  }
+  const post = (url, body) => api(url, { method: 'POST', ...(body ? { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {}) });
+
+  // Buffer service names, how they are shown, and what each network needs.
+  const SERVICES = {
+    instagram: { label: 'Instagram', needs: 'media' },
+    facebook: { label: 'Facebook' },
+    twitter: { label: 'X (Twitter)', maxLength: 280 },
+    linkedin: { label: 'LinkedIn', maxLength: 3000 },
+    threads: { label: 'Threads', maxLength: 500 },
+    bluesky: { label: 'Bluesky', maxLength: 300 },
+    mastodon: { label: 'Mastodon', maxLength: 500 },
+    tiktok: { label: 'TikTok', needs: 'video' },
+    googlebusiness: { label: 'Google Business' },
+    // These need extra details (a board or a video title) that this page can't send yet.
+    pinterest: { label: 'Pinterest', unsupported: true },
+    youtube: { label: 'YouTube', unsupported: true },
+  };
+  const service = (name) => SERVICES[name] || { label: name ? name.charAt(0).toUpperCase() + name.slice(1) : 'Channel' };
+
+  // ---------- Setup ----------
+
+  function renderSetup(setup) {
+    const body = $('#setup-body');
+    if (!body) return;
+    const missing = setup.missing || [];
+    const steps = [];
+    if (missing.includes('BUFFER_API_KEY')) {
+      steps.push('<p>To send posts to Buffer, this site needs a Buffer API key. This is a one-time setup:</p>');
+      steps.push(`<ol class="list-decimal space-y-2 pl-5">
+        <li>In Buffer, open <a href="https://publish.buffer.com/settings/api" target="_blank" rel="noopener" class="font-semibold underline" style="color:var(--color-primary-dark);">Settings → API</a> and create an API key.</li>
+        <li>In Cloudflare, open <strong>Workers &amp; Pages → nadine-kay → Settings → Variables and Secrets</strong>. Add a <strong>Production</strong> variable of type <strong>Secret</strong> named <code class="rounded bg-[color:var(--color-surface)] px-1">BUFFER_API_KEY</code> and paste the key as its value.</li>
+        <li>Redeploy the site so the key takes effect: in <strong>Deployments</strong>, open the latest production deployment and choose <strong>Retry deployment</strong>.</li>
+        <li>Come back here and click <strong>Check again</strong>.</li>
+      </ol>`);
+    } else if (setup.bufferError) {
+      steps.push(`<p class="rounded-[var(--radius-sm)] bg-red-50 px-4 py-3 text-red-700">Buffer did not accept the API key: ${escapeHtml(setup.bufferError)}</p>`);
+      steps.push('<p>Check the <code class="rounded bg-[color:var(--color-surface)] px-1">BUFFER_API_KEY</code> secret in Cloudflare (Workers &amp; Pages → nadine-kay → Settings → Variables and Secrets), create a new key in Buffer if needed, then redeploy and click <strong>Check again</strong>.</p>');
+    } else if (missing.includes('BUFFER_ORGANIZATION_ID')) {
+      const organizations = setup.organizations || [];
+      steps.push(organizations.length
+        ? `<p>Your Buffer account has more than one organization. In Cloudflare, add a <strong>Production</strong> secret named <code class="rounded bg-[color:var(--color-surface)] px-1">BUFFER_ORGANIZATION_ID</code> with the ID of the one to use, then redeploy:</p><ul class="space-y-1 pl-5">${organizations.map((organization) => `<li><strong>${escapeHtml(organization.name)}</strong>: <code class="select-all rounded bg-[color:var(--color-surface)] px-1">${escapeHtml(organization.id)}</code></li>`).join('')}</ul>`
+        : '<p>Your Buffer account has no organization yet. Finish setting up Buffer, then click <strong>Check again</strong>.</p>');
+    }
+    const other = missing.filter((name) => !['BUFFER_API_KEY', 'BUFFER_ORGANIZATION_ID'].includes(name));
+    if (other.length) steps.push(`<p>The site is also missing: ${other.map(escapeHtml).join(', ')}.</p>`);
+    if (!isAdmin()) steps.unshift('<p class="font-semibold">An admin needs to finish this setup.</p>');
+    body.innerHTML = steps.join('');
+  }
+
+  // ---------- Channels ----------
+
+  function renderChannels() {
+    const list = $('#channels-list');
+    const picker = $('#post-channels');
+    const selected = new Set([...document.querySelectorAll('#post-channels input:checked')].map((box) => box.value));
+    if (list) list.innerHTML = state.channels.length
+      ? state.channels.map((channel) => `<div class="flex items-center justify-between gap-2 rounded-[var(--radius-sm)] border border-[color:var(--color-secondary)] px-3 py-2"><span class="min-w-0 truncate font-medium">${escapeHtml(channel.name)}</span><span class="shrink-0 text-xs text-[color:var(--color-muted)]">${escapeHtml(service(channel.service).label)}</span></div>`).join('') + `<p class="pt-1 text-xs text-[color:var(--color-muted)]">Last synced ${escapeHtml(formatTime(state.channels[0].syncedAt))}</p>`
+      : `<p class="text-[color:var(--color-muted)]">No channels yet. ${isAdmin() ? 'Click <strong>Sync from Buffer</strong> to load the channels connected in Buffer.' : 'An admin needs to sync them from Buffer.'}</p>`;
+    if (picker) picker.innerHTML = state.channels.length
+      ? state.channels.map((channel) => {
+        const info = service(channel.service);
+        return `<label class="flex items-center gap-2 rounded-[var(--radius-sm)] border border-[color:var(--color-secondary)] px-3 py-2 text-sm ${info.unsupported ? 'opacity-60' : 'cursor-pointer'}" ${info.unsupported ? `title="${escapeHtml(info.label)} posts need extra details this page can't send yet. Post to it from Buffer directly."` : ''}><input type="checkbox" name="channelIds" value="${escapeHtml(channel.id)}" ${info.unsupported ? 'disabled' : ''} ${selected.has(channel.id) ? 'checked' : ''}><span class="min-w-0 truncate">${escapeHtml(channel.name)}</span><span class="ml-auto shrink-0 text-xs text-[color:var(--color-muted)]">${escapeHtml(info.label)}${info.unsupported ? ' · not yet' : ''}</span></label>`;
+      }).join('')
+      : '<p class="text-sm text-[color:var(--color-muted)]">Sync your Buffer channels first.</p>';
+    updateCount();
+  }
+
+  async function loadChannels() {
+    state.channels = (await api('/api/admin/buffer/channels')).channels || [];
+    renderChannels();
+  }
+
+  $('#channels-sync')?.addEventListener('click', async (event) => {
+    const button = event.currentTarget;
+    button.disabled = true;
+    button.textContent = 'Syncing…';
+    try {
+      const { channels = [] } = await post('/api/admin/buffer/channels/sync');
+      await loadChannels();
+      message(channels.length ? `Synced ${channels.length} channel${channels.length === 1 ? '' : 's'} from Buffer.` : 'Buffer has no connected channels yet. Connect them in Buffer, then sync again.', !channels.length);
+    } catch (error) { message(error.message, true); }
+    finally { button.disabled = false; button.textContent = 'Sync from Buffer'; }
+  });
+
+  // ---------- Media ----------
+
+  const VIDEO_TYPES = { mp4: 'video/mp4', m4v: 'video/mp4', mov: 'video/quicktime' };
+  const MAX_PICTURE_SIDE = 2048;
+  const loadImage = (file) => new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file);
+    const image = new Image();
+    image.onload = () => { URL.revokeObjectURL(url); resolve(image); };
+    image.onerror = () => { URL.revokeObjectURL(url); reject(new Error('unreadable')); };
+    image.src = url;
+  });
+  // Redraw pictures as JPEG (max 2048px) so they are a sensible size, open in
+  // every browser, and don't carry the phone's location data.
+  async function preparePicture(file) {
+    let image = null;
+    try { image = await loadImage(file); } catch { image = null; }
+    if (!image?.naturalWidth) {
+      throw new Error(/\.(heic|heif)$/i.test(file.name) || /hei[cf]/i.test(file.type)
+        ? 'This is an iPhone HEIC photo, which this browser can’t open. Upload it from your phone, or save it as a JPG first.'
+        : 'That file couldn’t be opened as a picture. Please choose a JPG or PNG photo.');
+    }
+    const scale = Math.min(1, MAX_PICTURE_SIDE / Math.max(image.naturalWidth, image.naturalHeight));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
+    canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
+    const context = canvas.getContext('2d');
+    if (!context) throw new Error('That picture couldn’t be prepared for upload. Please try again.');
+    context.fillStyle = '#ffffff';
+    context.fillRect(0, 0, canvas.width, canvas.height);
+    context.drawImage(image, 0, 0, canvas.width, canvas.height);
+    const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.9));
+    if (!blob) throw new Error('That picture couldn’t be prepared for upload. Please try a different photo.');
+    return blob;
+  }
+
+  function uploadWithProgress(blob, type, onProgress) {
+    return new Promise((resolve, reject) => {
+      const request = new XMLHttpRequest();
+      request.open('POST', '/api/admin/media/upload');
+      request.setRequestHeader('Content-Type', type);
+      request.responseType = 'json';
+      request.upload.onprogress = (event) => { if (event.lengthComputable) onProgress(event.loaded / event.total); };
+      request.onload = () => (request.status >= 200 && request.status < 300 ? resolve(request.response) : reject(new Error(request.response?.error || `Upload failed (${request.status})`)));
+      request.onerror = () => reject(new Error('The upload was interrupted. Check your internet connection and try again.'));
+      request.send(blob);
+    });
+  }
+
+  const mediaPreview = (media, size = 'h-16 w-16') => media.contentType?.startsWith('video/')
+    ? `<video src="${escapeHtml(media.url)}#t=0.1" class="${size} rounded object-cover bg-black" muted playsinline preload="metadata"></video>`
+    : `<img src="${escapeHtml(media.url)}" alt="" class="${size} rounded object-cover">`;
+
+  function renderSelectedMedia() {
+    const box = $('#media-selected');
+    if (!box) return;
+    const media = state.selectedMedia;
+    box.classList.toggle('flex', Boolean(media));
+    show(box, Boolean(media));
+    box.innerHTML = media ? `${mediaPreview(media)}<div class="min-w-0 flex-1 text-sm"><p class="font-medium">${media.contentType.startsWith('video/') ? 'Video' : 'Picture'} attached</p><p class="text-xs text-[color:var(--color-muted)]">${escapeHtml(megabytes(media.sizeBytes) === '0 MB' ? 'under 1 MB' : megabytes(media.sizeBytes))}</p></div><button type="button" id="media-remove" class="admin-action admin-action--danger font-semibold">Remove</button>` : '';
+  }
+  $('#media-selected')?.addEventListener('click', (event) => {
+    if (event.target.closest('#media-remove')) { state.selectedMedia = null; renderSelectedMedia(); }
+  });
+
+  function renderRecentMedia() {
+    const grid = $('#media-recent');
+    if (!grid) return;
+    grid.innerHTML = state.media.length
+      ? state.media.map((media) => `<button type="button" data-media="${escapeHtml(media.id)}" class="overflow-hidden rounded-[var(--radius-sm)] border-2 ${state.selectedMedia?.id === media.id ? 'border-[color:var(--color-primary)]' : 'border-transparent'}" title="Use this ${media.contentType.startsWith('video/') ? 'video' : 'picture'}">${mediaPreview(media, 'aspect-square h-auto w-full')}</button>`).join('')
+      : '<p class="col-span-full text-sm text-[color:var(--color-muted)]">No uploads yet.</p>';
+  }
+  $('#media-recent-toggle')?.addEventListener('click', () => { const grid = $('#media-recent'); show(grid, grid?.classList.contains('hidden')); renderRecentMedia(); });
+  $('#media-recent')?.addEventListener('click', (event) => {
+    const button = event.target.closest('[data-media]');
+    if (!button) return;
+    state.selectedMedia = state.media.find((media) => media.id === button.dataset.media) || null;
+    renderSelectedMedia();
+    renderRecentMedia();
+  });
+
+  async function loadMedia() {
+    state.media = (await api('/api/admin/media?limit=20')).media || [];
+    renderRecentMedia();
+  }
+
+  $('#media-input')?.addEventListener('change', async (event) => {
+    const input = event.currentTarget;
+    const file = input.files?.[0];
+    input.value = '';
+    if (!file) return;
+    const label = $('#media-upload-label');
+    const control = input.closest('label');
+    control?.classList.add('pointer-events-none', 'opacity-60');
+    try {
+      const extension = (file.name.split('.').pop() || '').toLowerCase();
+      const videoType = file.type.startsWith('video/') ? (file.type === 'video/quicktime' ? 'video/quicktime' : file.type === 'video/mp4' ? 'video/mp4' : VIDEO_TYPES[extension]) : VIDEO_TYPES[extension];
+      let blob = file;
+      let type = videoType;
+      if (file.type.startsWith('video/') || VIDEO_TYPES[extension]) {
+        if (!videoType) throw new Error('Please use an MP4 or MOV video.');
+      } else if (file.type === 'image/gif') {
+        type = 'image/gif';
+      } else {
+        if (label) label.textContent = 'Preparing picture…';
+        blob = await preparePicture(file);
+        type = 'image/jpeg';
+      }
+      const limit = state.setup?.maxMediaBytes || 52_428_800;
+      if (blob.size > limit) throw new Error(`This file is ${megabytes(blob.size)}. The limit is ${megabytes(limit)}; please use a shorter or smaller video.`);
+      if (label) label.textContent = 'Uploading… 0%';
+      const uploaded = await uploadWithProgress(blob, type, (share) => { if (label) label.textContent = `Uploading… ${Math.round(share * 100)}%`; });
+      state.selectedMedia = uploaded;
+      state.media = [uploaded, ...state.media.filter((media) => media.id !== uploaded.id)];
+      renderSelectedMedia();
+      renderRecentMedia();
+      message(`${type.startsWith('video/') ? 'Video' : 'Picture'} uploaded.`);
+    } catch (error) {
+      message(error.message, true);
+    } finally {
+      control?.classList.remove('pointer-events-none', 'opacity-60');
+      if (label) label.textContent = 'Upload picture or video';
+    }
+  });
+
+  // ---------- Composer ----------
+
+  const selectedChannels = () => [...document.querySelectorAll('#post-channels input:checked')].map((box) => state.channels.find((channel) => channel.id === box.value)).filter(Boolean);
+
+  function updateCount() {
+    const text = $('#post-body')?.value || '';
+    const count = $('#post-count');
+    if (!count) return;
+    const tooLong = selectedChannels().filter((channel) => service(channel.service).maxLength && text.length > service(channel.service).maxLength);
+    count.textContent = `${text.length} character${text.length === 1 ? '' : 's'}` + (tooLong.length ? ` · too long for ${tooLong.map((channel) => `${service(channel.service).label} (max ${service(channel.service).maxLength})`).join(', ')}` : '');
+    count.classList.toggle('text-red-700', tooLong.length > 0);
+  }
+  $('#post-body')?.addEventListener('input', updateCount);
+  $('#post-channels')?.addEventListener('change', updateCount);
+
+  const scheduleInput = $('#post-schedule');
+  const localNow = () => { const now = new Date(Date.now() + 5 * 60_000); now.setSeconds(0, 0); return new Date(now.getTime() - now.getTimezoneOffset() * 60_000).toISOString().slice(0, 16); };
+  scheduleInput?.addEventListener('focus', () => { scheduleInput.min = localNow(); document.querySelector('input[name="when"][value="schedule"]').checked = true; });
+
+  function validate(data) {
+    const text = String(data.get('body') || '').trim();
+    const channels = selectedChannels();
+    if (!text) return 'Write the post text first.';
+    if (!channels.length) return 'Choose at least one channel to post to.';
+    const media = state.selectedMedia;
+    for (const channel of channels) {
+      const info = service(channel.service);
+      if (info.needs === 'media' && !media) return `${info.label} posts need a picture or video.`;
+      if (info.needs === 'video' && !media?.contentType?.startsWith('video/')) return `${info.label} posts need a video.`;
+      if (info.maxLength && text.length > info.maxLength) return `${info.label} posts can be at most ${info.maxLength} characters. This one has ${text.length}.`;
+    }
+    if (data.get('when') === 'schedule') {
+      const value = String(data.get('scheduledFor') || '');
+      const when = value ? new Date(value) : null;
+      if (!when || Number.isNaN(when.getTime())) return 'Choose the date and time to post, or pick “Add to my Buffer queue”.';
+      if (when.getTime() <= Date.now() + 60_000) return 'The scheduled time must be in the future.';
+    }
+    return null;
+  }
+
+  const summarize = (results = []) => {
+    const failed = results.filter((result) => !result.ok);
+    const sent = results.length - failed.length;
+    const name = (id) => state.channels.find((channel) => channel.id === id)?.name || 'a channel';
+    if (!failed.length) return { error: false, text: `Sent to Buffer for ${sent} channel${sent === 1 ? '' : 's'}.` };
+    return { error: true, text: `Sent to ${sent} of ${results.length} channels. ${failed.map((result) => `${name(result.channelId)}: ${result.error}`).join(' ')}` };
+  };
+
+  async function sendPost(postId, { approveFirst }) {
+    if (approveFirst) await post(`/api/admin/social-posts/${postId}/approve`);
+    const result = await post(`/api/admin/social-posts/${postId}/publish`);
+    const summary = summarize(result.results);
+    message(result.rateLimited ? `${summary.text} Buffer's rate limit was reached; try the rest again in a few minutes.` : summary.text, summary.error || Boolean(result.rateLimited), { persist: summary.error });
+    return result;
+  }
+
+  form?.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const action = event.submitter?.dataset.action === 'send' && isAdmin() ? 'send' : 'draft';
+    const data = new FormData(form);
+    const problem = validate(data);
+    if (problem) { message(problem, true); return; }
+    const buttons = form.querySelectorAll('button[type="submit"]');
+    buttons.forEach((button) => { button.disabled = true; });
+    if (action === 'send') message('Sending to Buffer…', false, { persist: true });
+    let failedPostId = null;
+    try {
+      const created = await post('/api/admin/social-posts', {
+        body: String(data.get('body')).trim(),
+        title: String(data.get('title') || '').trim() || undefined,
+        channelIds: selectedChannels().map((channel) => channel.id),
+        mediaAssetId: state.selectedMedia?.id || undefined,
+        scheduledFor: data.get('when') === 'schedule' ? new Date(String(data.get('scheduledFor'))).toISOString() : undefined,
+      });
+      form.reset();
+      state.selectedMedia = null;
+      renderSelectedMedia();
+      renderChannels();
+      if (action === 'send') {
+        const result = await sendPost(created.id, { approveFirst: true });
+        if (result.results?.some((entry) => !entry.ok)) failedPostId = created.id;
+      } else message(isAdmin() ? 'Draft saved. Send it from the Posts list when you are ready.' : 'Draft saved. An admin needs to approve it before it goes to Buffer.');
+    } catch (error) {
+      message(error.message, true, { persist: true });
+    } finally {
+      buttons.forEach((button) => { button.disabled = false; });
+      await loadPosts().catch(() => null);
+      if (failedPostId) await showDetails(failedPostId, true);
+    }
+  });
+
+  // ---------- Posts ----------
+
+  const STATUS = {
+    draft: { label: 'Draft', classes: 'bg-[color:var(--color-surface)] text-[color:var(--color-muted)]' },
+    approved: { label: 'Approved', classes: 'bg-blue-50 text-blue-700' },
+    publishing: { label: 'Sending…', classes: 'bg-amber-50 text-amber-700' },
+    queued: { label: 'Sent to Buffer', classes: 'bg-green-50 text-green-700' },
+    failed: { label: 'Needs attention', classes: 'bg-red-50 text-red-700' },
+  };
+  const TARGET_STATUS = { pending: 'Not sent yet', publishing: 'Sending…', queued: 'In Buffer', failed: 'Failed' };
+
+  function postActions(item) {
+    if (!isAdmin()) return '';
+    if (item.status === 'draft') return `<button type="button" data-send="${escapeHtml(item.id)}" data-approve-first class="admin-action font-semibold">Approve &amp; send</button><button type="button" data-approve="${escapeHtml(item.id)}" class="admin-action font-semibold">Approve only</button>`;
+    if (item.status === 'approved') return `<button type="button" data-send="${escapeHtml(item.id)}" class="admin-action font-semibold">Send to Buffer</button>`;
+    if (item.status === 'failed') return `<button type="button" data-send="${escapeHtml(item.id)}" class="admin-action font-semibold">Try again</button>`;
+    return '';
+  }
+
+  function renderPosts() {
+    const list = $('#posts-list');
+    if (!list) return;
+    list.innerHTML = state.posts.length ? state.posts.map((item) => {
+      const status = STATUS[item.status] || STATUS.draft;
+      const when = item.scheduledFor ? `Scheduled for ${formatTime(item.scheduledFor)}` : 'Buffer queue';
+      const media = item.mediaUrl ? mediaPreview({ url: item.mediaUrl, contentType: /\.(mp4|mov)$/i.test(item.mediaUrl) ? 'video/mp4' : 'image/jpeg' }) : '';
+      return `<article class="rounded-[var(--radius-md)] border border-[color:var(--color-secondary)] p-4">
+        <div class="flex gap-4">
+          ${media ? `<div class="shrink-0">${media}</div>` : ''}
+          <div class="min-w-0 flex-1">
+            <div class="flex flex-wrap items-center gap-2 text-xs"><span class="rounded-full px-2 py-0.5 font-semibold ${status.classes}">${status.label}</span><span class="text-[color:var(--color-muted)]">${escapeHtml(when)} · ${Number(item.queuedCount)} of ${Number(item.channelCount)} channel${Number(item.channelCount) === 1 ? '' : 's'} in Buffer · created ${escapeHtml(formatTime(item.createdAt))}</span></div>
+            ${item.title ? `<p class="mt-2 text-sm font-semibold">${escapeHtml(item.title)}</p>` : ''}
+            <p class="mt-1 line-clamp-3 whitespace-pre-line text-sm">${escapeHtml(item.body)}</p>
+            <div class="mt-3 flex flex-wrap gap-2">${postActions(item)}<button type="button" data-details="${escapeHtml(item.id)}" class="admin-action font-semibold">Details</button></div>
+            <div data-details-for="${escapeHtml(item.id)}" class="mt-3 hidden text-sm"></div>
+          </div>
+        </div>
+      </article>`;
+    }).join('') : `<p class="text-sm text-[color:var(--color-muted)]">${$('#posts-filter')?.value ? 'No posts with this status.' : 'No posts yet. Write your first one above.'}</p>`;
+  }
+
+  async function loadPosts() {
+    const status = $('#posts-filter')?.value;
+    state.posts = (await api(`/api/admin/social-posts?limit=50${status ? `&status=${encodeURIComponent(status)}` : ''}`)).posts || [];
+    renderPosts();
+  }
+  $('#posts-filter')?.addEventListener('change', () => loadPosts().catch((error) => message(error.message, true)));
+
+  async function showDetails(postId, forceOpen = false) {
+    const box = document.querySelector(`[data-details-for="${CSS.escape(postId)}"]`);
+    if (!box) return;
+    if (!forceOpen && !box.classList.contains('hidden')) { show(box, false); return; }
+    box.innerHTML = '<p class="text-[color:var(--color-muted)]">Loading…</p>';
+    show(box, true);
+    try {
+      const { targets = [] } = await api(`/api/admin/social-posts/${postId}`);
+      box.innerHTML = `<ul class="space-y-2">${targets.map((target) => `<li class="rounded-[var(--radius-sm)] bg-[color:var(--color-surface)] px-3 py-2"><div class="flex flex-wrap items-center justify-between gap-2"><span><span class="font-medium">${escapeHtml(target.channelName)}</span> <span class="text-xs text-[color:var(--color-muted)]">${escapeHtml(service(target.service).label)}</span></span><span class="text-xs font-semibold ${target.status === 'failed' ? 'text-red-700' : target.status === 'queued' ? 'text-green-700' : 'text-[color:var(--color-muted)]'}">${escapeHtml(TARGET_STATUS[target.status] || target.status)}</span></div>${target.errorMessage ? `<p class="mt-1 text-xs text-red-700">${escapeHtml(target.errorMessage)}</p>` : ''}</li>`).join('')}</ul>`;
+    } catch (error) {
+      box.innerHTML = `<p class="text-red-700">${escapeHtml(error.message)}</p>`;
+    }
+  }
+
+  $('#posts-list')?.addEventListener('click', async (event) => {
+    const button = event.target.closest('button');
+    if (!button) return;
+    if (button.dataset.details) { await showDetails(button.dataset.details); return; }
+    const postId = button.dataset.send || button.dataset.approve;
+    if (!postId) return;
+    button.disabled = true;
+    try {
+      if (button.dataset.approve) {
+        await post(`/api/admin/social-posts/${postId}/approve`);
+        message('Post approved. Send it to Buffer when you are ready.');
+      } else {
+        const item = state.posts.find((entry) => entry.id === postId);
+        if (item?.status === 'draft' && !confirm('Approve this post and send it to Buffer now?')) return;
+        message('Sending to Buffer…', false, { persist: true });
+        const result = await sendPost(postId, { approveFirst: button.hasAttribute('data-approve-first') });
+        await loadPosts();
+        if (result.results?.some((entry) => !entry.ok)) await showDetails(postId, true);
+        return;
+      }
+      await loadPosts();
+    } catch (error) {
+      message(error.message, true, { persist: true });
+      await loadPosts().catch(() => null);
+    } finally { button.disabled = false; }
+  });
+
+  // ---------- Start ----------
+
+  async function loadSetup() {
+    state.setup = await api('/api/admin/buffer/setup');
+    if (!state.setup.configured) {
+      renderSetup(state.setup);
+      show($('#setup-card'), true);
+      show($('#social-app'), false);
+      return false;
+    }
+    show($('#setup-card'), false);
+    show($('#social-app'), true);
+    show($('#channels-sync'), isAdmin());
+    show($('#post-send'), isAdmin());
+    await Promise.all([loadChannels(), loadPosts(), loadMedia()]);
+    return true;
+  }
+
+  $('#setup-recheck')?.addEventListener('click', async () => {
+    try { if (await loadSetup()) message('Buffer is connected.'); else message('Buffer still isn’t connected. Check the steps above.', true); }
+    catch (error) { message(error.message, true); }
+  });
+
+  (async () => {
+    try {
+      const { user } = await api('/api/auth/session');
+      if (!['editor', 'admin'].includes(user?.role)) throw Object.assign(new Error('Staff access required'), { status: 403 });
+      state.role = user.role;
+      await loadSetup();
+    } catch (error) {
+      if (error.status === 401 || error.status === 403) show($('#signin-needed'), true);
+      else message(error.message, true, { persist: true });
+    } finally {
+      show($('#social-loading'), false);
+    }
+  })();
+</script>

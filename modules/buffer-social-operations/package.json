@@ -1,0 +1,20 @@
+{
+  "name": "@project-modules/buffer-social-operations",
+  "private": true,
+  "version": "0.2.0",
+  "type": "module",
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "dev": "wrangler dev",
+    "check": "node --check src/index.js && node --check test/d1-shim.js && node --check test/helpers.js && node --check test/worker.test.js",
+    "test": "node --disable-warning=ExperimentalWarning --test test/worker.test.js",
+    "migrate:local": "wrangler d1 migrations apply DB --local",
+    "migrate:remote": "wrangler d1 migrations apply DB --remote",
+    "deploy": "wrangler deploy"
+  },
+  "devDependencies": {
+    "wrangler": "^4.0.0"
+  }
+}

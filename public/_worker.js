@@ -4,6 +4,7 @@ import operationsModule from '../modules/operations-admin/src/index.js';
 import orderModule from '../modules/quote-to-order-workflow/src/index.js';
 import contactModule from '../modules/contact-form/src/index.js';
 import passwordModule from '../modules/password-auth/src/index.js';
+import { handleBuffer, isBufferPath } from '../integrations/buffer-social.js';
 
 const json = (body, status = 200) => Response.json(body, {
   status,
@@ -65,21 +66,45 @@ export default {
       return operationsModule.fetch(request, env, context);
     }
 
+    if (isBufferPath(pathname)) {
+      return handleBuffer(request, env, context);
+    }
+
     if (pathname.startsWith('/api/')) {
       return json({ error: 'API route not found' }, 404);
     }
 
-    if (request.method === 'GET' && pathname.startsWith('/media/catalog/')) {
+    // Product pictures (catalog/) and social media uploads (social/) from R2.
+    // Range requests are supported so videos play in Safari and can be streamed.
+    if ((request.method === 'GET' || request.method === 'HEAD') && (pathname.startsWith('/media/catalog/') || pathname.startsWith('/media/social/'))) {
       if (!env.MEDIA_BUCKET) return new Response('Media storage is unavailable', { status: 503 });
       const key = decodeURIComponent(pathname.slice('/media/'.length));
-      const object = await env.MEDIA_BUCKET.get(key);
-      if (!object) return new Response('Image not found', { status: 404 });
+      let object;
+      try {
+        object = await env.MEDIA_BUCKET.get(key, request.headers.has('Range') ? { range: request.headers } : undefined);
+      } catch {
+        return new Response('Requested range not satisfiable', { status: 416 });
+      }
+      if (!object) return new Response('File not found', { status: 404 });
       const headers = new Headers();
       object.writeHttpMetadata(headers);
       headers.set('ETag', object.httpEtag);
+      headers.set('Accept-Ranges', 'bytes');
       headers.set('Cache-Control', 'public, max-age=31536000, immutable');
       headers.set('X-Content-Type-Options', 'nosniff');
-      return new Response(object.body, { headers });
+      let status = 200;
+      if (request.headers.has('Range') && object.range) {
+        const range = object.range;
+        const suffix = typeof range.suffix === 'number';
+        const start = suffix ? Math.max(0, object.size - range.suffix) : Number(range.offset) || 0;
+        const end = !suffix && typeof range.length === 'number' ? Math.min(object.size - 1, start + range.length - 1) : object.size - 1;
+        headers.set('Content-Range', `bytes ${start}-${end}/${object.size}`);
+        headers.set('Content-Length', String(end - start + 1));
+        status = 206;
+      } else {
+        headers.set('Content-Length', String(object.size));
+      }
+      return new Response(request.method === 'HEAD' ? null : object.body, { status, headers });
     }
 
     return env.ASSETS.fetch(request);

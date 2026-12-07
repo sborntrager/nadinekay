@@ -43,7 +43,10 @@ import BaseLayout from '../layouts/BaseLayout.astro';
           <h1 class="text-4xl font-semibold" style="font-family:var(--font-heading);">Admin dashboard</h1>
           <p class="mt-2 text-[color:var(--color-muted)]">Signed in as <span id="admin-email-display"></span></p>
         </div>
-        <button id="admin-logout" type="button" class="button-secondary rounded-full border border-[color:var(--color-primary)] px-5 py-2 text-sm font-semibold" style="color:var(--color-primary-dark);">Sign out</button>
+        <div class="flex flex-wrap gap-3">
+          <a href="/admin/social/" class="button-primary rounded-full px-5 py-2 text-sm font-semibold text-white" style="background:var(--color-primary);">Social media</a>
+          <button id="admin-logout" type="button" class="button-secondary rounded-full border border-[color:var(--color-primary)] px-5 py-2 text-sm font-semibold" style="color:var(--color-primary-dark);">Sign out</button>
+        </div>
       </div>
 
       <p id="dashboard-message" class="fixed inset-x-4 bottom-4 z-50 mx-auto hidden max-w-lg cursor-pointer rounded-[var(--radius-sm)] px-4 py-3 text-sm shadow-lg" role="status" aria-live="polite" title="Click to dismiss"></p>
